@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=5"
+    />
+    <meta name="theme-color" content="#f8f9fb" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="Anaja" />
+    <meta
+      name="description"
+      content="A personal medical-school study and discipline system: roadmap, goals, focused study sessions, revision and mastery."
+    />
+    <link rel="apple-touch-icon" href="/icon-192.png" />
+    <title>Anaja — Medical Study System</title>
+    <style>
+      /* Painted before React mounts so there is no white flash in dark mode. */
+      html { background: #f8f9fb; }
+      @media (prefers-color-scheme: dark) { html { background: #0d1117; } }
+      html[data-theme='dark'] { background: #0d1117; }
+      html[data-theme='light'] { background: #f8f9fb; }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

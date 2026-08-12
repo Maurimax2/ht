@@ -1,0 +1,215 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ==========================================================================
+   DESIGN TOKENS
+   A calm, medical, premium palette. Light is paper-warm neutral; dark is a
+   deep slate that stays readable at night. Every colour is defined here once
+   and consumed through Tailwind's `bg-*`, `text-*`, `border-*` utilities.
+   ========================================================================== */
+
+@layer base {
+  :root {
+    --c-bg: 248 249 251;
+    --c-surface: 255 255 255;
+    --c-surface-2: 244 246 249;
+    --c-surface-3: 236 239 244;
+    --c-line: 226 231 238;
+    --c-line-strong: 205 212 222;
+    --c-ink: 17 24 33;
+    --c-ink-2: 87 98 112;
+    --c-ink-3: 137 148 163;
+    --c-accent: 20 116 135;
+    --c-accent-soft: 226 242 245;
+    --c-accent-ink: 255 255 255;
+    --c-ok: 22 128 96;
+    --c-warn: 173 111 12;
+    --c-danger: 190 51 51;
+    --c-info: 51 98 175;
+
+    --ring: 0 0 0 3px rgb(var(--c-accent) / 0.28);
+
+    /* Sequential ramp for the consistency heatmap: one hue, light -> dark as
+       magnitude rises. Level 0 is the empty-cell surface, not part of the ramp. */
+    --heat-0: rgb(var(--c-surface-3));
+    --heat-1: #cde2fb;
+    --heat-2: #86b6ef;
+    --heat-3: #3987e5;
+    --heat-4: #1c5cab;
+
+    color-scheme: light;
+  }
+
+  [data-theme='dark'] {
+    --c-bg: 13 17 23;
+    --c-surface: 22 27 34;
+    --c-surface-2: 28 34 43;
+    --c-surface-3: 36 43 54;
+    --c-line: 44 52 64;
+    --c-line-strong: 62 72 87;
+    --c-ink: 233 238 245;
+    --c-ink-2: 156 167 182;
+    --c-ink-3: 111 122 138;
+    --c-accent: 66 179 199;
+    --c-accent-soft: 20 47 55;
+    --c-accent-ink: 8 22 26;
+    --c-ok: 61 186 140;
+    --c-warn: 224 165 62;
+    --c-danger: 238 111 111;
+    --c-info: 116 163 244;
+
+    /* Re-stepped for the dark surface: magnitude now rises toward *lighter*,
+       because on a dark ground "more" must mean "brighter", not "darker". */
+    --heat-0: rgb(var(--c-surface-3));
+    --heat-1: #184f95;
+    --heat-2: #256abf;
+    --heat-3: #3987e5;
+    --heat-4: #86b6ef;
+
+    color-scheme: dark;
+  }
+
+  * {
+    @apply border-line;
+  }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    @apply bg-bg text-ink font-sans antialiased;
+    font-feature-settings: 'cv02', 'cv03', 'cv04', 'ss01';
+    overscroll-behavior-y: none;
+    margin: 0;
+    min-height: 100dvh;
+  }
+
+  /* Numeric readouts (timers, counters) must not jitter as digits change. */
+  .tnum {
+    font-variant-numeric: tabular-nums;
+    font-feature-settings: 'tnum';
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    @apply text-ink font-semibold tracking-[-0.015em];
+    text-wrap: balance;
+  }
+
+  :focus-visible {
+    outline: none;
+    box-shadow: var(--ring);
+    border-radius: 8px;
+  }
+
+  ::selection {
+    background: rgb(var(--c-accent) / 0.22);
+  }
+
+  /* Scrollbars: present but unobtrusive. */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: rgb(var(--c-line-strong)) transparent;
+  }
+  *::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  *::-webkit-scrollbar-thumb {
+    background: rgb(var(--c-line-strong));
+    border-radius: 99px;
+    border: 3px solid transparent;
+    background-clip: content-box;
+  }
+  *::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  input,
+  textarea,
+  select,
+  button {
+    font: inherit;
+    color: inherit;
+  }
+
+  /* iOS zooms in on focus for anything under 16px. */
+  input,
+  textarea,
+  select {
+    font-size: max(16px, 1em);
+  }
+}
+
+@layer components {
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+  .no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+
+  /* Fades the edges of a horizontally scrolling row of chips. */
+  .edge-fade {
+    mask-image: linear-gradient(to right, transparent, #000 12px, #000 calc(100% - 12px), transparent);
+  }
+
+  .prose-note {
+    @apply text-[0.94rem] leading-relaxed text-ink-2;
+  }
+  .prose-note h1 {
+    @apply mb-2 mt-4 text-lg font-semibold text-ink;
+  }
+  .prose-note h2 {
+    @apply mb-2 mt-4 text-base font-semibold text-ink;
+  }
+  .prose-note h3 {
+    @apply mb-1 mt-3 text-sm font-semibold text-ink;
+  }
+  .prose-note p {
+    @apply my-2;
+  }
+  .prose-note ul {
+    @apply my-2 list-disc space-y-1 pl-5;
+  }
+  .prose-note ol {
+    @apply my-2 list-decimal space-y-1 pl-5;
+  }
+  .prose-note a {
+    @apply text-accent underline underline-offset-2;
+  }
+  .prose-note strong {
+    @apply font-semibold text-ink;
+  }
+  .prose-note mark {
+    @apply rounded-xs bg-warn/25 px-1 text-ink;
+  }
+  .prose-note code {
+    @apply rounded-xs bg-surface-3 px-1 py-0.5 font-mono text-[0.85em];
+  }
+  .prose-note blockquote {
+    @apply my-2 border-l-2 border-line-strong pl-3 italic;
+  }
+  .prose-note img {
+    @apply my-2 max-w-full rounded-md;
+  }
+  .prose-note ul[data-checklist] {
+    @apply list-none pl-0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
