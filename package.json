@@ -5,11 +5,16 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build",
+    "build": "oxlint && tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview",
     "test": "vitest run",
-    "typecheck": "tsc -b"
+    "typecheck": "tsc -b",
+    "test:e2e": "node scripts/smoke.mjs",
+    "test:routes": "node scripts/sweep.mjs",
+    "test:features": "node scripts/features.mjs",
+    "test:offline": "node scripts/offline.mjs",
+    "test:browser": "node scripts/sweep.mjs && node scripts/smoke.mjs && node scripts/features.mjs && node scripts/offline.mjs"
   },
   "dependencies": {
     "date-fns": "^4.4.0",

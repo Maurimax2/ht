@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   Badge,
@@ -63,19 +63,30 @@ export default function StudyExam() {
     [attempt, questions],
   );
 
-  if (!attempt) {
-    return (
-      <Page>
-        <PageHeader back="/library/exams" title="Exam not found" />
-      </Page>
-    );
-  }
+  const deadline = attempt ? attempt.startedAt + attempt.durationMinutes * 60_000 : 0;
+  const remainingMs = attempt ? Math.max(0, deadline - now) : 0;
+  const expired = !!attempt && remainingMs === 0 && !attempt.submitted;
 
-  const deadline = attempt.startedAt + attempt.durationMinutes * 60_000;
-  const remainingMs = Math.max(0, deadline - now);
-  const expired = remainingMs === 0 && !attempt.submitted;
+  /**
+   * Grading is a `useCallback` declared *before* any conditional return.
+   *
+   * The auto-submit effect below must run on every render, including the first
+   * one where `attempt` is still loading. Declaring a hook after an early
+   * return changes the hook count between renders, which React rejects — and
+   * it did: this crashed the exam screen the moment the attempt resolved.
+   */
+  const grade = useCallback(async () => {
+    if (!attempt) return;
 
-  const grade = async () => {
+    // Bank the time spent on the question currently on screen. Without this,
+    // whichever question you submit from is recorded as taking zero seconds,
+    // which skews the average downward on every single attempt.
+    const current = examQuestions[index];
+    const timings = { ...timePerQuestion };
+    if (current) {
+      timings[current.id] = (timings[current.id] ?? 0) + (Date.now() - questionEnteredAt);
+    }
+
     let score = 0;
     for (const question of examQuestions) {
       const selected = responses[question.id] ?? [];
@@ -89,7 +100,7 @@ export default function StudyExam() {
           questionId: question.id,
           selected,
           correct: isCorrect,
-          timeMs: timePerQuestion[question.id] ?? 0,
+          timeMs: timings[question.id] ?? 0,
           attemptId: attempt.id,
         },
         question,
@@ -102,19 +113,28 @@ export default function StudyExam() {
       ...attempt,
       responses,
       flagged,
-      timePerQuestion,
+      timePerQuestion: timings,
       endedAt: Date.now(),
       submitted: true,
       score,
       total: examQuestions.length,
     });
     setConfirmSubmit(false);
-  };
+  }, [attempt, examQuestions, responses, flagged, timePerQuestion, index, questionEnteredAt]);
 
+  /* Time up: submit whatever has been answered. */
   useEffect(() => {
-    if (expired && !attempt.submitted) void grade();
+    if (expired) void grade();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [expired]);
+
+  if (!attempt) {
+    return (
+      <Page>
+        <PageHeader back="/library/exams" title="Exam not found" />
+      </Page>
+    );
+  }
 
   /* ------------------------------ results --------------------------- */
   if (attempt.submitted) {

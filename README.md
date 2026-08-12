@@ -129,13 +129,21 @@ API, no key, nothing sent anywhere.
 
 ```bash
 npm install
-npm run dev          # development
-npm run build        # production build + service worker
-npm run preview      # serve the build
-npm test             # 109 unit tests
-npm run typecheck    # strict TypeScript
-node scripts/smoke.mjs   # end-to-end browser test (needs `npm run preview`)
+npm run dev            # development
+npm run build          # lint + typecheck + production build + service worker
+npm run preview        # serve the build
+npm test               # 109 unit tests
+npm run test:browser   # full browser suite (needs `npm run preview` running)
 ```
+
+The browser suite is four passes, each of which has caught a real bug:
+
+| Command | What it proves |
+|---|---|
+| `test:routes` | Every screen renders — empty, seeded, phone and desktop — with no console error, no error boundary, no overflow |
+| `test:e2e` | The core loop: onboarding → curriculum → roadmap → session → pause semantics → persistence |
+| `test:features` | Interactions actually cascade: MCQs into the mistake bank and mastery, flashcards reschedule, exams grade, search finds everything, a backup round-trips |
+| `test:offline` | The app loads, navigates, **and writes** with the network cut |
 
 Install it to your home screen from the browser menu — it is a PWA and works
 fully offline.

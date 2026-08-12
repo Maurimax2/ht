@@ -59,14 +59,35 @@ export default function Exams() {
   const upcoming = exams.filter((e) => e.date >= todayKey());
   const past = exams.filter((e) => e.date < todayKey());
 
-  const readinessFor = (exam: Exam) => {
-    const scope = chapters.filter(
+  /** Topics an exam covers, whether named directly or via a whole subject. */
+  const scopeChapters = (exam: Exam) =>
+    chapters.filter(
       (c) =>
         c.kind !== 'section' &&
         (exam.chapterIds.includes(c.id) || exam.subjectIds.includes(c.subjectId)),
     );
-    const scopeIds = new Set(scope.map((c) => c.id));
-    const scopedQuestions = questions.filter((q) => q.chapterId && scopeIds.has(q.chapterId));
+
+  /**
+   * Questions an exam can draw on.
+   *
+   * A question counts if its topic is in scope **or** its subject is — a
+   * question filed under Physiology but not yet assigned to a specific topic
+   * still belongs in a Physiology exam. Matching on topic alone silently
+   * excluded every unassigned question, which made an imported batch unusable
+   * with no explanation.
+   */
+  const scopeQuestions = (exam: Exam) => {
+    const chapterIds = new Set(scopeChapters(exam).map((c) => c.id));
+    const subjectIds = new Set(exam.subjectIds);
+    return questions.filter(
+      (q) =>
+        (q.chapterId && chapterIds.has(q.chapterId)) || (q.subjectId && subjectIds.has(q.subjectId)),
+    );
+  };
+
+  const readinessFor = (exam: Exam) => {
+    const scope = scopeChapters(exam);
+    const scopedQuestions = scopeQuestions(exam);
     const qIds = new Set(scopedQuestions.map((q) => q.id));
     const scopedAnswers = answers.filter((a) => qIds.has(a.questionId));
     const revised = scope.filter((c) => c.revisionCount > 0).length;
@@ -295,13 +316,7 @@ export default function Exams() {
       >
         {starting
           ? (() => {
-              const scope = chapters.filter(
-                (c) =>
-                  c.kind !== 'section' &&
-                  (starting.chapterIds.includes(c.id) || starting.subjectIds.includes(c.subjectId)),
-              );
-              const ids = new Set(scope.map((c) => c.id));
-              const pool = questions.filter((q) => q.chapterId && ids.has(q.chapterId));
+              const pool = scopeQuestions(starting);
               return (
                 <>
                   <p className="text-[0.88rem] leading-relaxed text-ink-2">
