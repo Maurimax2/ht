@@ -14,7 +14,8 @@
     "test:routes": "node scripts/sweep.mjs",
     "test:features": "node scripts/features.mjs",
     "test:offline": "node scripts/offline.mjs",
-    "test:browser": "node scripts/sweep.mjs && node scripts/smoke.mjs && node scripts/features.mjs && node scripts/offline.mjs"
+    "test:browser": "node scripts/sweep.mjs && node scripts/smoke.mjs && node scripts/features.mjs && node scripts/scenario.mjs && node scripts/offline.mjs",
+    "test:scenario": "node scripts/scenario.mjs"
   },
   "dependencies": {
     "date-fns": "^4.4.0",

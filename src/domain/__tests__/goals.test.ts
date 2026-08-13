@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { computeGoalProgress, goalWindow, type GoalContext } from '../goals';
 import { makeGoal, makeChapter, DEFAULT_SETTINGS } from '@/db/defaults';
 import { computeStreaks, buildRecoveryPlan, buildHeatmap } from '../analytics';
+import { buildCoachMessages } from '../coach';
 import type { Goal, StudySession } from '@/db/types';
 
 const MIN = 60_000;
@@ -208,5 +209,73 @@ describe('heatmap', () => {
     expect(cells.every((c) => c.level >= 0 && c.level <= 4)).toBe(true);
     expect(cells.find((c) => c.date === '2026-08-03')?.level).toBe(4);
     expect(cells.find((c) => c.date === '2026-08-01')?.level).toBe(0);
+  });
+});
+
+describe('the coach does not demand the impossible', () => {
+  const settings = {
+    ...DEFAULT_SETTINGS,
+    dailyTargetMinutes: 180,
+    dailyExcellentMinutes: 300,
+  };
+
+  const base = {
+    settings,
+    focusedToday: 1,
+    plannedToday: 180,
+    sessionsToday: [],
+    monthlyGoals: [],
+    dueRevisions: 0,
+    overdueRevisions: 0,
+    overdueChapters: [],
+    postponedChapters: [],
+    streaks: computeStreaks([], settings, '2026-08-15'),
+  };
+
+  const weeklyGoal = (requiredPerDay: number) =>
+    ({
+      goal: makeGoal({
+        scope: 'week',
+        periodKey: '2026-W33',
+        title: 'Focused hours',
+        metric: 'focus_minutes',
+        target: 1440,
+      }),
+      current: 1,
+      target: 1440,
+      ratio: 0.001,
+      remaining: 1439,
+      window: { start: '2026-08-10', end: '2026-08-16' },
+      daysTotal: 7,
+      daysElapsed: 4,
+      daysRemaining: 3,
+      expected: 800,
+      requiredPerDay,
+      health: { state: 'critical' as const, ratio: 0.1, message: '' },
+      done: false,
+      currentLabel: '1m',
+      targetLabel: '24h',
+      remainingLabel: '23h 59m',
+    });
+
+  it('refuses to ask for more than an excellent day', () => {
+    const messages = buildCoachMessages({ ...base, weeklyGoal: weeklyGoal(480) });
+    const pace = messages.find((m) => m.id === 'weekly-pace')!;
+    expect(pace.text).not.toMatch(/needs 7h 59m more focused time today/);
+    expect(pace.text).toMatch(/Lower the target or accept missing it/);
+    expect(pace.text).toMatch(/normal 3h today/);
+  });
+
+  it('still gives the plain number when the pace is reachable', () => {
+    const messages = buildCoachMessages({ ...base, weeklyGoal: weeklyGoal(120) });
+    const pace = messages.find((m) => m.id === 'weekly-pace')!;
+    expect(pace.text).toMatch(/more focused time today/);
+  });
+
+  it('never shames', () => {
+    const messages = buildCoachMessages({ ...base, weeklyGoal: weeklyGoal(480) });
+    for (const m of messages) {
+      expect(m.text).not.toMatch(/lazy|failed|pathetic|disappoint|should be ashamed/i);
+    }
   });
 });

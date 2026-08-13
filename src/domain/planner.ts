@@ -19,7 +19,11 @@
  * multiplied by a weight. Weights are then modulated by the student's
  * strictness setting.
  *
- *   score =  W_deadline   · deadlineUrgency      // how close the target date is
+ *   score =  W_scheduled  · scheduledNow         // today is inside its window
+ *          + W_chosen     · chosenForPeriod      // the student picked this topic
+ *          − P_notYet     · startsLater          // scheduled, but not yet
+ *          − P_unplanned  · neverScheduled       // no dates while others have them
+ *          + W_deadline   · deadlineUrgency      // how close the target date is
  *          + W_importance · importance           // subject × chapter importance
  *          + W_weakness   · masteryGap           // target mastery − current
  *          + W_revision   · revisionUrgency      // days overdue for revision
@@ -33,6 +37,19 @@
  *          − P_done       · completion           // already at target mastery
  *
  * ### Why each term exists
+ *
+ * - **scheduledNow / startsLater / neverScheduled** exist because *the
+ *   student's plan is the plan*. If they put Endocrine Physiology in this week
+ *   and Renal three days later, recommending an unscheduled topic instead is
+ *   not clever prioritisation — it is the app ignoring the decision it just
+ *   asked them to make. A topic whose window contains today is strongly
+ *   promoted; one that has not started yet is held back in proportion to how
+ *   far off it is; one with no dates at all is pushed below the planned work
+ *   (but only while planned work exists, so an unplanned library still works).
+ *
+ * - **chosenForPeriod** honours the topic selection made during onboarding.
+ *   Anything outside that selection is deprioritised while selected work
+ *   remains, rather than being silently forgotten.
  *
  * - **deadlineUrgency** is *work-aware*, not merely calendar-aware. It compares
  *   the hours still needed against the days still available, so a chapter with
@@ -105,6 +122,22 @@ import { overdueDays } from './revision';
  * -------------------------------------------------------------------------- */
 
 export interface PlannerWeights {
+  /** Today falls inside the window the student scheduled for this topic. */
+  scheduled: number;
+  /** The student explicitly chose this topic for the current period. */
+  chosen: number;
+  /**
+   * Demotion factors, not subtractions.
+   *
+   * "This is not what you planned for right now" scales a candidate down
+   * rather than subtracting from it. A flat penalty large enough to outrank a
+   * hard, important, untouched topic is also large enough to drive a modest
+   * one below zero and drop it from the list entirely — which is how a
+   * planner ends up with nothing to say. A factor demotes without erasing.
+   */
+  notYetFactor: number;
+  unplannedFactor: number;
+  notChosenFactor: number;
   deadline: number;
   importance: number;
   weakness: number;
@@ -120,6 +153,11 @@ export interface PlannerWeights {
 }
 
 export const BASE_WEIGHTS: PlannerWeights = {
+  scheduled: 3.0,
+  chosen: 1.6,
+  notYetFactor: 0.45,
+  unplannedFactor: 0.45,
+  notChosenFactor: 0.6,
   deadline: 2.6,
   importance: 1.2,
   weakness: 1.8,
@@ -144,6 +182,10 @@ export function weightsFor(strictness: Settings['strictness']): PlannerWeights {
     return {
       ...BASE_WEIGHTS,
       deadline: 3.2,
+      scheduled: 3.4,
+      notYetFactor: 0.35,
+      unplannedFactor: 0.35,
+      notChosenFactor: 0.5,
       overdue: 3.0,
       procrastination: 2.0,
       revision: 2.8,
@@ -154,6 +196,10 @@ export function weightsFor(strictness: Settings['strictness']): PlannerWeights {
     return {
       ...BASE_WEIGHTS,
       deadline: 2.0,
+      scheduled: 2.6,
+      notYetFactor: 0.6,
+      unplannedFactor: 0.6,
+      notChosenFactor: 0.75,
       overdue: 1.5,
       procrastination: 0.8,
       weakness: 2.0,
@@ -226,6 +272,14 @@ export function scoreCandidates(input: PlannerInput): Candidate[] {
     if (relevant) for (const id of goal.chapterIds) activeGoalChapterIds.add(id);
   }
 
+  // Does the student have a schedule at all? Only then does "unplanned" mean
+  // anything — on a fresh library nothing is scheduled and nothing should be
+  // penalised for it.
+  const anyScheduled = input.chapters.some(
+    (c) => isStudiable(c) && (c.startDate || c.targetDate),
+  );
+  const chosenIds = new Set(input.settings.summerTopicIds ?? []);
+
   const candidates: Candidate[] = [];
 
   /* ---------------------------- chapters -------------------------------- */
@@ -246,6 +300,18 @@ export function scoreCandidates(input: PlannerInput): Candidate[] {
       terms.push({ label, value: v, weighted });
       if (reason && v >= 0.45) reasons.push(reason);
     };
+
+    /* ---- the student's own schedule comes first ---- */
+    // Finished work is not work: a completed topic sitting inside its own
+    // window must not be promoted over something still outstanding.
+    const done = isChapterDone(chapter);
+    const activeNow = !done && scheduledNow(chapter, today);
+    if (activeNow) {
+      add('Scheduled for now', 1, weights.scheduled, 'Scheduled for this week');
+    }
+    if (!done && chosenIds.size && chosenIds.has(chapter.id)) {
+      add('Chosen for this period', 1, weights.chosen);
+    }
 
     /* deadline urgency — work-aware */
     if (chapter.targetDate && !isChapterDone(chapter)) {
@@ -321,9 +387,34 @@ export function scoreCandidates(input: PlannerInput): Candidate[] {
         terms.push({ label: 'Studied recently', value: recency, weighted: -recency * weights.recencyPenalty });
       }
     }
-    if (isChapterDone(chapter)) {
+    if (done) {
       score -= weights.completionPenalty;
       terms.push({ label: 'Already complete', value: 1, weighted: -weights.completionPenalty });
+    }
+
+    /* ---- demotions: this is not what you planned for right now ---------- *
+     * Applied last, as factors on the finished score, so they can reorder
+     * the list without ever removing a candidate from it.                  */
+    const demote = (label: string, factor: number, reason?: string) => {
+      const before = score;
+      score *= factor;
+      terms.push({ label, value: 1 - factor, weighted: score - before });
+      if (reason) reasons.push(reason);
+    };
+
+    if (!done && score > 0) {
+      if (!activeNow && chapter.startDate && chapter.startDate > today) {
+        // Scheduled, but not yet — demote in proportion to how far off it is.
+        const daysAway = daysBetween(today, chapter.startDate);
+        const closeness = clamp01(daysAway / 14);
+        const factor = 1 - (1 - weights.notYetFactor) * closeness;
+        demote('Not started yet', factor);
+      } else if (!chapter.startDate && !chapter.targetDate && anyScheduled) {
+        demote('Not in your plan', weights.unplannedFactor);
+      }
+      if (chosenIds.size && !chosenIds.has(chapter.id)) {
+        demote('Not chosen for this period', weights.notChosenFactor);
+      }
     }
 
     if (score <= 0) continue;
@@ -429,6 +520,21 @@ export function scoreCandidates(input: PlannerInput): Candidate[] {
   return candidates.sort((a, b) => b.score - a.score);
 }
 
+/**
+ * Is today inside the window the student scheduled for this topic?
+ *
+ * A topic with only a target date counts as active once we are on or before
+ * it — the student set an end date without a start, which reads as "work on
+ * this until then".
+ */
+export function scheduledNow(chapter: Chapter, today: DateKey = todayKey()): boolean {
+  const { startDate, targetDate } = chapter;
+  if (!startDate && !targetDate) return false;
+  if (startDate && startDate > today) return false;
+  if (targetDate && targetDate < today) return false;
+  return true;
+}
+
 function examPressureFor(chapter: Chapter, exams: Exam[], today: DateKey): number {
   let best = 0;
   for (const exam of exams) {
@@ -520,6 +626,14 @@ export function generateDailyPlan(input: PlannerInput, existing?: DailyPlan): Ge
     input.availableMinutes ?? existing?.availableMinutes ?? input.settings.dailyTargetMinutes,
   );
 
+  const chapterById = new Map(input.chapters.map((c) => [c.id, c]));
+  const chosenIds = new Set(input.settings.summerTopicIds ?? []);
+  const plannedWorkExists = candidates.some((c) => {
+    if (c.kind !== 'chapter' || !c.chapterId) return false;
+    const chapter = chapterById.get(c.chapterId);
+    return !!chapter && (scheduledNow(chapter, today) || chosenIds.has(chapter.id));
+  });
+
   const tasks: PlanTask[] = [];
   const usedSubjects = new Set<string>();
   const usedChapters = new Set<string>();
@@ -530,11 +644,24 @@ export function generateDailyPlan(input: PlannerInput, existing?: DailyPlan): Ge
     if (budget < 10) break;
     if (tasks.length >= 4) break;
 
-    // Diversity rule: after the primary task, prefer a different subject.
+    const chapter = candidate.chapterId ? chapterById.get(candidate.chapterId) : undefined;
+    const isScheduledNow = chapter ? scheduledNow(chapter, today) : false;
+    const isPlanned = isScheduledNow || (chapter ? chosenIds.has(chapter.id) : false);
+
+    // Spare time is not an excuse to introduce new material the student never
+    // planned. While planned work exists, the day is built from it; leftover
+    // capacity goes to revision, cards and mistakes (which are maintenance,
+    // not new scope) rather than to an unscheduled topic.
+    if (candidate.kind === 'chapter' && !isPlanned && plannedWorkExists) continue;
+
+    // Diversity rule: after the primary task, prefer a different subject —
+    // but never at the cost of dropping work the student actually scheduled
+    // for today in favour of something they did not plan.
     const repeatsSubject = candidate.subjectId ? usedSubjects.has(candidate.subjectId) : false;
     const repeatsChapter = candidate.chapterId ? usedChapters.has(candidate.chapterId) : false;
     if (repeatsChapter) continue;
-    if (repeatsSubject && tasks.length > 0 && candidates.length > tasks.length + 2) continue;
+    if (repeatsSubject && !isScheduledNow && tasks.length > 0 && candidates.length > tasks.length + 2)
+      continue;
 
     const minutes = Math.min(candidate.minutes, budget);
     if (minutes < 10) continue;

@@ -213,3 +213,130 @@ describe('pace and recovery', () => {
     expect(options.filter((o) => o.newTargetDate)).toHaveLength(1);
   });
 });
+
+/**
+ * Regression: the app must recommend what the student actually scheduled.
+ *
+ * Reported from real use — Endocrine Physiology was scheduled for the current
+ * week and Renal a few days later, and the dashboard recommended Neuroanatomy,
+ * which had never been scheduled or selected at all.
+ */
+describe('the student\'s plan is the plan', () => {
+  const thisWeek = chapter('endocrine', 'physio', {
+    startDate: '2026-08-10',
+    targetDate: '2026-08-17',
+    estimatedHours: 12,
+    mastery: 0,
+    importance: 5,
+  });
+  const soon = chapter('renal', 'physio', {
+    startDate: '2026-08-18',
+    targetDate: '2026-08-25',
+    estimatedHours: 12,
+    mastery: 0,
+    importance: 5,
+  });
+  // Never scheduled, never chosen — but hard, important and untouched, which
+  // was exactly enough to win under the old model.
+  const unplanned = chapter('neuroanatomy', 'anat', {
+    estimatedHours: 14,
+    mastery: 0,
+    importance: 5,
+    difficulty: 5,
+  });
+
+  const withPlan = (over: Partial<PlannerInput> = {}) =>
+    input({
+      chapters: [thisWeek, soon, unplanned],
+      settings: { ...DEFAULT_SETTINGS, summerTopicIds: ['endocrine', 'renal'] },
+      ...over,
+    });
+
+  it('recommends the topic scheduled for today, not an unscheduled one', () => {
+    const scored = scoreCandidates(withPlan());
+    expect(scored[0].chapterId).toBe('endocrine');
+  });
+
+  it('says why, in the student\'s own terms', () => {
+    const scored = scoreCandidates(withPlan());
+    expect(scored[0].reasons.join(' ')).toMatch(/scheduled/i);
+  });
+
+  it('holds back a topic that has not started yet', () => {
+    const scored = scoreCandidates(withPlan());
+    const endocrine = scored.find((c) => c.chapterId === 'endocrine')!;
+    const renal = scored.find((c) => c.chapterId === 'renal')!;
+    expect(endocrine.score).toBeGreaterThan(renal.score);
+  });
+
+  it('ranks unscheduled work below everything the student planned', () => {
+    const scored = scoreCandidates(withPlan());
+    const planned = scored.filter((c) => ['endocrine', 'renal'].includes(c.chapterId ?? ''));
+    const other = scored.find((c) => c.chapterId === 'neuroanatomy');
+    for (const p of planned) {
+      expect(p.score).toBeGreaterThan(other?.score ?? -Infinity);
+    }
+  });
+
+  it('still recommends the planned topic once the first is under way', () => {
+    // Having just studied Endocrine, the next action must be Renal — the other
+    // thing the student planned — not the unplanned topic.
+    const studied = { ...thisWeek, lastStudiedAt: Date.now() };
+    const scored = scoreCandidates(withPlan({ chapters: [studied, soon, unplanned] }));
+    const top = scored.filter((c) => c.kind === 'chapter')[0];
+    expect(['endocrine', 'renal']).toContain(top.chapterId);
+  });
+
+  it('keeps both planned topics in the day even when they share a subject', () => {
+    const { plan } = generateDailyPlan(withPlan({ availableMinutes: 240 }));
+    const ids = plan.tasks.map((t) => t.chapterId);
+    expect(ids).toContain('endocrine');
+    expect(ids).toContain('renal');
+  });
+
+  it('does not back-fill spare time with unplanned material', () => {
+    // Four hours available, only ~90 minutes of planned sessions: the leftover
+    // must not become an excuse to introduce a topic the student never chose.
+    const { plan } = generateDailyPlan(withPlan({ availableMinutes: 240 }));
+    expect(plan.tasks.map((t) => t.chapterId)).not.toContain('neuroanatomy');
+  });
+
+  it('falls back to unplanned material when there is no plan to follow', () => {
+    const { plan } = generateDailyPlan(
+      input({
+        chapters: [unplanned],
+        settings: { ...DEFAULT_SETTINGS, summerTopicIds: [] },
+      }),
+    );
+    expect(plan.tasks.map((t) => t.chapterId)).toContain('neuroanatomy');
+  });
+
+  it('does not penalise anything when nothing has been scheduled at all', () => {
+    // A student who never uses the timeline must still get recommendations.
+    const bare = [
+      chapter('a', 'physio', { mastery: 10 }),
+      chapter('b', 'anat', { mastery: 20 }),
+    ];
+    const scored = scoreCandidates(
+      input({ chapters: bare, settings: { ...DEFAULT_SETTINGS, summerTopicIds: [] } }),
+    );
+    expect(scored.length).toBeGreaterThan(0);
+    expect(scored[0].score).toBeGreaterThan(0);
+  });
+
+  it('an overdue scheduled topic still outranks an unplanned one', () => {
+    const overdue = chapter('overdue', 'physio', {
+      startDate: '2026-08-01',
+      targetDate: '2026-08-08',
+      estimatedHours: 10,
+      mastery: 20,
+    });
+    const scored = scoreCandidates(
+      withPlan({
+        chapters: [overdue, unplanned],
+        settings: { ...DEFAULT_SETTINGS, summerTopicIds: ['overdue'] },
+      }),
+    );
+    expect(scored[0].chapterId).toBe('overdue');
+  });
+});

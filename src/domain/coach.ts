@@ -107,10 +107,17 @@ export function buildCoachMessages(input: CoachInput): CoachMessage[] {
   if (weekly && !weekly.done && weekly.goal.metric === 'focus_minutes') {
     const remainingToday = Math.max(0, Math.round(weekly.requiredPerDay - done));
     if (remainingToday > 0 && weekly.daysRemaining > 0) {
+      // A required pace above the "excellent day" mark is not an instruction
+      // anyone can act on — telling someone to do eight hours today is how a
+      // target gets abandoned rather than met. Say the target is out of reach
+      // and point at the decision, instead of demanding the impossible.
+      const unreachable = weekly.requiredPerDay > s.dailyExcellentMinutes;
       messages.push({
         id: 'weekly-pace',
-        text: `Your weekly target needs ${formatMinutes(remainingToday)} more focused time today (${weekly.currentLabel} of ${weekly.targetLabel}, ${weekly.daysRemaining} day${weekly.daysRemaining === 1 ? '' : 's'} left).`,
-        tone: weekly.health.state === 'on_track' ? 'neutral' : 'push',
+        text: unreachable
+          ? `This week's target needs ${formatMinutes(weekly.requiredPerDay)} a day for the last ${weekly.daysRemaining} day${weekly.daysRemaining === 1 ? '' : 's'} — more than your excellent day. Lower the target or accept missing it, and do a normal ${formatMinutes(s.dailyTargetMinutes)} today.`
+          : `Your weekly target needs ${formatMinutes(remainingToday)} more focused time today (${weekly.currentLabel} of ${weekly.targetLabel}, ${weekly.daysRemaining} day${weekly.daysRemaining === 1 ? '' : 's'} left).`,
+        tone: unreachable ? 'warn' : weekly.health.state === 'on_track' ? 'neutral' : 'push',
         priority: weekly.health.state === 'critical' ? 88 : 70,
         action: { label: 'Open this week', to: '/plan/week' },
       });
